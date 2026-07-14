@@ -1,0 +1,75 @@
+* gate_drive.cir
+* Low-side MOSFET switching a clamped inductive load at 100 kHz.
+* Studies gate-drive behavior: Miller plateau, switching transitions,
+* and the effect of gate resistance on switching speed and loss.
+*
+* Topology:
+*   48 V bus -> 100 uH load inductor -> switch node -> IRF540 -> GND
+*   Freewheel diode clamps the switch node to the bus when the FET is off.
+*   Gate driven by a 12 V pulse source through Rg (swept in the control block).
+*
+* Run:  ngspice -b gate_drive.cir
+
+VBUS bus 0 DC 48
+
+* Load: inductor with series resistance, freewheel diode across it
+L1   bus lx 100u
+RL   lx  sw 0.2
+D1   sw  bus DFAST
+
+* Power MOSFET, low-side
+M1   sw g 0 0 IRF540
+
+* Gate drive: 12 V pulses through external gate resistance
+RG   drv g 10
+VDRV drv 0 PULSE(0 12 1u 20n 20n 4.98u 10u)
+
+* Shunt for drain-current measurement
+* (M1 source is at true ground; current read via VBUS branch and diode)
+
+.model IRF540 NMOS (Level=3 Gamma=0 Delta=0 Eta=0 Theta=0 Kappa=0.2 Vmax=0 Xj=0
++ Tox=100n Uo=600 Phi=0.6 Rs=0.0406 Kp=20.71u W=0.35 L=2u Vto=3.796 Rd=0.0284
++ Rds=444.4k Cbd=1.938n Pb=0.8 Mj=0.5 Fc=0.5 Cgso=9.027n Cgdo=1.679n Rg=0.9743
++ Is=5.245p N=1 Tt=110n)
+
+.model DFAST D (Is=2.52n Rs=0.05 N=1.752 Cjo=75p M=0.333 Vj=0.75 Tt=50n Bv=600)
+
+.options method=gear reltol=1e-4
+.tran 2n 61u 0 5n
+
+.control
+* Sweep gate resistance and record the transient waveforms for each
+* value. analyze.py extracts the steady-state turn-on transition at
+* t = 31 us and computes fall times and switching energy.
+set wr_vecnames
+set wr_singlescale
+
+let rgvals = vector(4)
+let rgvals[0] = 4.7
+let rgvals[1] = 10
+let rgvals[2] = 22
+let rgvals[3] = 47
+
+let idx = 0
+while idx < 4
+  alter RG = rgvals[idx]
+  run
+  * Vgs, Vds, and inductor (load) current
+  if idx = 0
+    wrdata rg_4p7.csv v(g) v(sw) vbus#branch
+  end
+  if idx = 1
+    wrdata rg_10.csv v(g) v(sw) vbus#branch
+  end
+  if idx = 2
+    wrdata rg_22.csv v(g) v(sw) vbus#branch
+  end
+  if idx = 3
+    wrdata rg_47.csv v(g) v(sw) vbus#branch
+  end
+  let idx = idx + 1
+end
+quit
+.endc
+
+.end
